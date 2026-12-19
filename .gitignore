@@ -1,0 +1,30 @@
+# Keil MDK-ARM build outputs
+MDK-ARM/**/Listings/
+MDK-ARM/**/Objects/
+MDK-ARM/**/DebugConfig/
+MDK-ARM/**/RTE/
+MDK-ARM/**/*.build_log.htm
+MDK-ARM/**/*.dep
+MDK-ARM/**/*.d
+MDK-ARM/**/*.o
+MDK-ARM/**/*.crf
+MDK-ARM/**/*.axf
+MDK-ARM/**/*.hex
+MDK-ARM/**/*.bin
+MDK-ARM/**/*.lnp
+MDK-ARM/**/*.sct
+MDK-ARM/**/*.htm
+MDK-ARM/**/*.map
+MDK-ARM/**/*.lst
+MDK-ARM/**/*.uvguix.*
+MDK-ARM/**/*.uvoptx
+MDK-ARM/JLinkLog.txt
+
+# Python cache
+__pycache__/
+*.pyc
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
