@@ -154,6 +154,12 @@ static void mpu_read_regs(uint8_t addr7, uint8_t reg, uint8_t *buf, uint8_t len)
 static uint8_t g_mpu_addr = 0x68;
 static uint8_t g_mpu_id   = 0x00;
 
+static int8_t clamp_i8(int32_t v) {
+    if (v > 127) return 127;
+    if (v < -128) return -128;
+    return (int8_t)v;
+}
+
 static void MPU_Init_Detect(void) {
     g_mpu_addr = 0x68;
     g_mpu_id = mpu_read_reg(g_mpu_addr, 0x75);
@@ -206,13 +212,9 @@ int main(void)
 	MPU_Init_Detect();
 	{
 		char hdr[24];
-		const char *tag = "NO";
-		if (g_mpu_id == 0x71 || g_mpu_id == 0x70 || g_mpu_id == 0x73 || g_mpu_id == 0x68) {
-			tag = "OK";
-		}
-		snprintf(hdr, sizeof(hdr), "MPU ID:0X%02X [%s]   ", g_mpu_id, tag);
+		snprintf(hdr, sizeof(hdr), "LIVE MPU-CNN 0X%02X ", g_mpu_id);
 		OLED_ShowString(0, 0, hdr);
-		printf("MPU addr=0x%02X WHO_AM_I=0x%02X (%s)\r\n", g_mpu_addr, g_mpu_id, tag);
+		printf("MPU addr=0x%02X WHO_AM_I=0x%02X\r\n", g_mpu_addr, g_mpu_id);
 	}
   /* USER CODE END 2 */
 
@@ -223,27 +225,56 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    uint8_t raw[14];
+    static int8_t imu_win[IMU_INPUT_SIZE];
+    static uint8_t hop = 0;
+    uint8_t raw[6];
     char line[24];
-    mpu_read_regs(g_mpu_addr, 0x3B, raw, 14);
 
+    /* 1. Read live 3-axis accelerometer from MPU-6500 (0x3B..0x40) */
+    mpu_read_regs(g_mpu_addr, 0x3B, raw, 6);
     int16_t ax = (int16_t)((raw[0] << 8) | raw[1]);
     int16_t ay = (int16_t)((raw[2] << 8) | raw[3]);
     int16_t az = (int16_t)((raw[4] << 8) | raw[5]);
-    int16_t gx = (int16_t)((raw[8] << 8) | raw[9]);
-    int16_t gy = (int16_t)((raw[10] << 8) | raw[11]);
-    int16_t gz = (int16_t)((raw[12] << 8) | raw[13]);
 
-    snprintf(line, sizeof(line), "AX:%-6d GX:%-5d ", ax, gx);
-    OLED_ShowString(2, 0, line);
+    /* 2. Quantize +/-2g int16 (+/-16384 = 1g) -> int8 (+/-64 = 1g) */
+    int8_t qx = clamp_i8(ax / 256);
+    int8_t qy = clamp_i8(ay / 256);
+    int8_t qz = clamp_i8(az / 256);
 
-    snprintf(line, sizeof(line), "AY:%-6d GY:%-5d ", ay, gy);
-    OLED_ShowString(4, 0, line);
+    /* 3. Shift sliding window [64, 3] left by 1 step and append newest sample */
+    for (int i = 0; i < IMU_INPUT_SIZE - 3; i++) {
+        imu_win[i] = imu_win[i + 3];
+    }
+    imu_win[IMU_INPUT_SIZE - 3] = qx;
+    imu_win[IMU_INPUT_SIZE - 2] = qy;
+    imu_win[IMU_INPUT_SIZE - 1] = qz;
 
-    snprintf(line, sizeof(line), "AZ:%-6d GZ:%-5d ", az, gz);
-    OLED_ShowString(6, 0, line);
+    /* 4. Run INT8 1D-CNN inference every 4 samples (~80 ms) */
+    hop++;
+    if (hop >= 4) {
+        hop = 0;
+        static const char *labels[NUM_CLASSES] = {
+            "STILL  ", "SHAKE X", "SHAKE Y", "SHAKE Z"
+        };
+        int8_t logits[NUM_CLASSES];
+        uint32_t t0 = DWT->CYCCNT;
+        int cls = tiny_cnn_infer(imu_win, logits);
+        uint32_t us = (DWT->CYCCNT - t0) / 72;
 
-    HAL_Delay(150);
+        snprintf(line, sizeof(line), "ACT: %s [%d]   ", labels[cls], cls);
+        OLED_ShowString(2, 0, line);
+
+        snprintf(line, sizeof(line), "OUT:%d,%d,%d,%d       ",
+                 logits[0], logits[1], logits[2], logits[3]);
+        OLED_ShowString(4, 0, line);
+
+        snprintf(line, sizeof(line), "T:%lu.%02luMS I:%d,%d  ",
+                 (unsigned long)(us / 1000), (unsigned long)((us % 1000) / 10),
+                 (int)qx, (int)qy);
+        OLED_ShowString(6, 0, line);
+    }
+
+    HAL_Delay(20);
   }
   /* USER CODE END 3 */
 }
