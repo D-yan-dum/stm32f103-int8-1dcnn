@@ -241,6 +241,9 @@ int main(void)
     int8_t qy = clamp_i8(ay / 256);
     int8_t qz = clamp_i8(az / 256);
 
+    /* Stream quantized samples over USART1 (115200 8N1) for PC data collection */
+    printf("%d,%d,%d\r\n", (int)qx, (int)qy, (int)qz);
+
     /* 3. Shift sliding window [64, 3] left by 1 step and append newest sample */
     for (int i = 0; i < IMU_INPUT_SIZE - 3; i++) {
         imu_win[i] = imu_win[i + 3];
