@@ -61,8 +61,8 @@ Measured on-chip using `DWT->CYCCNT` at 72 MHz HCLK (`us = cycles / 72`). All le
 ├── Core
 │   ├── Inc
 │   │   ├── export_model.py           # Benchmark random INT8 weights & reference frame
-│   │   ├── train_gesture_weights.py  # Pure-Python synthetic motion weights generator
-│   │   ├── train_real_csv.py         # Real-CSV trainer & INT8 exporter (92.7% held-out)
+│   │   ├── train_gesture_weights.py  # Synthetic 4-class motion weights generator
+│   │   ├── train_real_csv.py         # Real USART1 CSV trainer & INT8 exporter (92.7%)
 │   │   ├── model_weights.h           # Exported INT8 weights/biases + test_imu_frame[192]
 │   │   ├── tiny_cnn.h        # Inference engine public API
 │   │   ├── oled.h            # Software-I2C 0.96" OLED driver header
@@ -72,8 +72,6 @@ Measured on-chip using `DWT->CYCCNT` at 72 MHz HCLK (`us = cycles / 72`). All le
 │       ├── oled.c            # Software-I2C OLED driver implementation
 │       ├── main.c            # DWT timing, OLED display, stress-test loop
 │       └── ...
-├── data                      # Real recorded MPU-6500 CSV datasets (USART1)
-├── docs                      # Demo OLED photos
 ├── MDK-ARM                   # Keil 5 project files
 ├── test.ioc                  # STM32CubeMX configuration
 └── README.md
@@ -91,19 +89,21 @@ Measured on-chip using `DWT->CYCCNT` at 72 MHz HCLK (`us = cycles / 72`). All le
 3. Build (`F7`) and Flash (`F8`) via ST-LINK V2 (`Connect: Normal`, `Reset and Run` enabled).
 4. Observe OLED output (`C:2 [OK]`, `OUT:0,4,23,16`, latency in ms, and error counter `E:0`).
 
-## Real-Data Training & On-Device Verification (`USART1` + `MPU-6500`)
+## Real-Time 4-Class Motion Recognition (`MPU-6500`, Real Recorded Data)
 
-Recorded 4 real motion classes directly from `STM32F103C8T6` → `HW-597` (`USB-SERIAL CH340`, `COM8`, `115200 8N1`) into `data/`:
-
-- `data/0_still.csv` (`190` samples), `data/1_shake_x.csv` (`227` samples), `data/2_shake_y.csv` (`227` samples), `data/3_shake_z.csv` (`228` samples)
-- Sliced into `156` sliding windows (`[64, 3]`, `stride = 4`), chronological split `75% train / 25% test`
-- Trained `FC(32→4)` with softmax cross-entropy + L2 regularization in pure Python (`Core/Inc/train_real_csv.py`), quantized to exact INT8/INT32 (`shift = 6`)
+- **Data collection**: Streamed live quantized IMU samples (`ax,ay,az`) over `USART1` (`HW-597` CH340, `115200 8N1`) into `data/*.csv` (`872` samples total, `156` sliding windows of length `64`, chronological 75%/25% split).
+- **Training & quantization**: Pure-Python softmax cross-entropy training of the `FC(32→4)` head on top of bit-exact INT8 1D-CNN derivative/jerk features (`Core/Inc/train_real_csv.py`).
 - **Held-out REAL test accuracy (bit-exact INT8)**: **`38 / 41` (`92.7%`)**
-  - `STILL`: `8/8` (`100%`), `SHAKE_X`: `11/11` (`100%`), `SHAKE_Y`: `8/11` (`73%`), `SHAKE_Z`: `11/11` (`100%`)
+  - `STILL`: `8/8` (`100%`)
+  - `SHAKE X`: `11/11` (`100%`)
+  - `SHAKE Y`: `8/11` (`72.7%`)
+  - `SHAKE Z`: `11/11` (`100%`)
+- **Inference rate**: every 4 samples (~80 ms) with live DWT timing and class label on OLED.
+- **On-device result**: Verified live on `STM32F103C8T6` + `MPU-6500` + `0.96" OLED` + `HW-597`.
 
 ## Next Steps
 
 - [x] Wire `MPU-6500` IMU over shared I2C (`PB6`/`PB7`) and verify `WHO_AM_I = 0x70` + live 3-axis accelerometer/gyroscope reads.
-- [x] Connect live sliding-window `MPU-6500` data to `tiny_cnn_infer()` and display real-time classes (`STILL`, `SHAKE X`, `SHAKE Y`, `SHAKE Z`) on OLED.
-- [x] Record real motion sequences over `USART1` (`HW-597`), train & quantize INT8 weights (`92.7%` held-out accuracy), and deploy back to STM32.
-- [ ] Upgrade to **6-axis IMU (`AX/AY/AZ + GX/GY/GZ`)** + **motion-trigger gating** for discrete gestures (e.g., swipe, circle, tap) trained end-to-end with PyTorch INT8 quantization.
+- [x] Connect live sliding-window `MPU-6500` data to `tiny_cnn_infer()` and export 4-class motion weights (`STILL`, `SHAKE X`, `SHAKE Y`, `SHAKE Z`).
+- [x] Record real hand-gesture sequences over `USART1` (`HW-597` USB-to-TTL), train & quantize INT8 weights (`92.7%` held-out accuracy), and deploy back to `STM32F103C8T6`.
+- [ ] Upgrade to **6-axis (`AX/AY/AZ + GX/GY/GZ`) discrete gesture recognition** with motion-onset trigger + PyTorch end-to-end training & INT8 quantization.
